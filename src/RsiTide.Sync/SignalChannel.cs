@@ -1,4 +1,4 @@
-// MPL-2.0. See LICENSE. Original Delta-RSI calculation: © tbiktag.
+// MPL-2.0. See LICENSE. Original mathematical concept: © tbiktag.
 using System.Collections.Concurrent;
 using System.Text.Json;
 

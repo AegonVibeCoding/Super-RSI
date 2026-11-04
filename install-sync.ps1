@@ -2,7 +2,7 @@ param([string]$IndicatorsDirectory = "$env:APPDATA\ATAS\Indicators")
 $ErrorActionPreference = 'Stop'
 $taskName = 'RsiTide.Sync.dll'
 $taskBuildDirectory = Join-Path $PSScriptRoot 'artifacts'
-$taskReleaseDirectory = Join-Path $PSScriptRoot 'release\rsi-tide-sync\1.5.4'
+$taskReleaseDirectory = Join-Path $PSScriptRoot 'release\rsi-tide-sync\1.5.5'
 $taskSourceDirectory = if (Test-Path -LiteralPath (Join-Path $taskBuildDirectory $taskName)) {
     $taskBuildDirectory
 } else {

@@ -6,7 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using System.Text.Json;
 using ATAS.Indicators;
-using DeltaRsi.Core;
+using RsiTide.Core;
 using Rendering.GDIPlus.Context;
 using Rendering.GDIPlus.Control;
 using RsiTide.Sync;
@@ -44,7 +44,7 @@ internal static class Program
             source.ExitCondition == TradeCondition.DirectionChange, "requested signal defaults");
         Check(source.BuySignalSize == 20 && source.SellSignalSize == 20 && source.ExitLongSignalSize == 10 && source.ExitShortSignalSize == 10,
             "requested style defaults");
-        var engine = new DeltaRsiEngine(new() { RsiLength = 14, Window = 10, SignalLength = 5,
+        var engine = new RsiTideEngine(new() { RsiLength = 14, Window = 10, SignalLength = 5,
             BuyCondition = SignalCondition.SignalLineCrossing, SellCondition = SignalCondition.SignalLineCrossing,
             ExitCondition = SignalCondition.DirectionChange });
         var expected = new List<SyncMark>();
@@ -70,7 +70,7 @@ internal static class Program
         sourceFeed.Render(source);
         Check(sourceFeed.RenderPrices.SequenceEqual(expected.Where(m => m.SourceBar >= 160).Select(m => m.Price)),
             "publisher renders only last N candles");
-        Check(Get<DeltaRsiEngine>(source, "_engine").Count == 180 && ((ValueDataSeries)source.DataSeries[5])[179] == numericBeforeRange,
+        Check(Get<RsiTideEngine>(source, "_engine").Count == 180 && ((ValueDataSeries)source.DataSeries[5])[179] == numericBeforeRange,
             "display range does not reset calculation or change RSI derivative");
         Check(SignalChannel.Read(71).Revision != revisionBeforeRange && Read(71).SourceDisplayBars == 20 &&
             Read(71).Marks.SequenceEqual(expected.Where(m => m.SourceBar >= 160)),
@@ -107,7 +107,7 @@ internal static class Program
         Call(source, "SyncTick");
         Check(SignalChannel.Read(71).Revision == initialRevision, "unchanged signals do not republish full history");
         Check(expected.Count > 10 && expected.Select(m => m.Kind).Distinct().Count() == 4, "exercise all four signal kinds");
-        Check(Get<DeltaRsiEngine>(follower, "_engine").Count == 0, "follower never calculates RSI");
+        Check(Get<RsiTideEngine>(follower, "_engine").Count == 0, "follower never calculates RSI");
         follower.PolynomialOrder = follower.Length; // Invalid LOCAL model must not affect following.
         follower.AlertLong = follower.AlertShort = follower.AlertExitLong = follower.AlertExitShort = true;
         Replay(follower);

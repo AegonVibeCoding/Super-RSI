@@ -1,7 +1,7 @@
 // MPL-2.0. See LICENSE.
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
-using DeltaRsi.Core;
+using RsiTide.Core;
 using OFT.Rendering.Context;
 
 namespace RsiTide.Sync;

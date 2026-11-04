@@ -2,7 +2,7 @@
 
 本目录只保存经过测试的 RSI Tide Sync 普通图表指标。
 
-## 1.5.4
+## 1.5.5
 
 - `RsiTide.Sync.dll`
 - `RSI-Tide-Sync-ATAS.zip`

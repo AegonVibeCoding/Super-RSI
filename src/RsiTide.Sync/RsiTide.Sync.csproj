@@ -5,16 +5,16 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>RsiTide.Sync</AssemblyName>
-    <Version>1.5.4</Version>
+    <Version>1.5.5</Version>
     <!-- Preserve the type identity already saved in users' chart templates. -->
     <AssemblyVersion>1.5.1.0</AssemblyVersion>
-    <FileVersion>1.5.4.0</FileVersion>
+    <FileVersion>1.5.5.0</FileVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AtasDirectory Condition="'$(AtasDirectory)' == ''">C:\Program Files (x86)\ATAS Platform</AtasDirectory>
   </PropertyGroup>
   <ItemGroup>
     <!-- Compile the core into one deployable DLL. -->
-    <Compile Include="..\DeltaRsi.Core\DeltaRsiEngine.cs" Link="Core\DeltaRsiEngine.cs" />
+    <Compile Include="..\RsiTide.Core\RsiTideEngine.cs" Link="Core\RsiTideEngine.cs" />
     <Reference Include="ATAS.Indicators">
       <HintPath>$(AtasDirectory)\ATAS.Indicators.dll</HintPath>
       <Private>false</Private>

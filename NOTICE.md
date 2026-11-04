@@ -1,4 +1,4 @@
-Original mathematical work: Delta-RSI Oscillator Strategy, © tbiktag.
+Original mathematical concept: © tbiktag.
 
 The mathematical code and signal rules were translated to C# for ATAS.
 The derived C# source files are distributed under MPL-2.0; see LICENSE.

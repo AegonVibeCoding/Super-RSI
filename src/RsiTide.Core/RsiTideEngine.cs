@@ -1,13 +1,12 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// Original Delta-RSI Oscillator Strategy: © tbiktag.
-// C# implementation of Delta-RSI, including its uncentered QR fit.
+// Original mathematical concept: © tbiktag.
 
 using System;
 using System.Collections.Generic;
 
-namespace DeltaRsi.Core;
+namespace RsiTide.Core;
 
 public enum SignalCondition
 {
@@ -16,7 +15,7 @@ public enum SignalCondition
     DirectionChange
 }
 
-public sealed record DeltaRsiSettings
+public sealed record RsiTideSettings
 {
     public int Degree { get; init; } = 2;
     public int RsiLength { get; init; } = 21;
@@ -39,27 +38,27 @@ public sealed record DeltaRsiSettings
 
 public readonly record struct SignalSet(bool Long, bool Short, bool ExitLong, bool ExitShort);
 
-public readonly record struct DeltaRsiResult(
-    double Rsi, double Drsi, double SignalLine, double NormalizedRmse, SignalSet Signals);
+public readonly record struct RsiTideResult(
+    double Rsi, double RsiSlope, double SignalLine, double NormalizedRmse, SignalSet Signals);
 
 /// <summary>
 /// Chronological calculation. Replacing the current bar always uses the
 /// previous bar's committed state.
 /// There is deliberately no position state, close confirmation or extra filter.
 /// </summary>
-public sealed class DeltaRsiEngine
+public sealed class RsiTideEngine
 {
     private sealed record BarState(
         double Close, double GainSum, double LossSum,
-        double AverageGain, double AverageLoss, DeltaRsiResult Result);
+        double AverageGain, double AverageLoss, RsiTideResult Result);
 
     private readonly List<BarState> _bars = new();
     private readonly PolynomialDifferentiator? _fit;
-    public DeltaRsiSettings Settings { get; }
+    public RsiTideSettings Settings { get; }
     public int Count => _bars.Count;
-    public DeltaRsiResult this[int bar] => _bars[bar].Result;
+    public RsiTideResult this[int bar] => _bars[bar].Result;
 
-    public DeltaRsiEngine(DeltaRsiSettings settings)
+    public RsiTideEngine(RsiTideSettings settings)
     {
         Settings = settings;
         if (settings.ValidationError.Length == 0)
@@ -68,7 +67,7 @@ public sealed class DeltaRsiEngine
 
     public void Clear() => _bars.Clear();
 
-    public DeltaRsiResult Calculate(int bar, double close)
+    public RsiTideResult Calculate(int bar, double close)
     {
         if (bar < 0 || bar > Count)
             throw new ArgumentOutOfRangeException(nameof(bar), "Bars must be calculated chronologically.");
@@ -114,7 +113,7 @@ public sealed class DeltaRsiEngine
                 : 100 - 100 / (1 + averageGain / averageLoss);
         }
 
-        var drsi = double.NaN;
+        var rsiSlope = double.NaN;
         var nrmse = double.NaN;
         if (_fit is not null && bar >= Settings.Window - 1)
         {
@@ -124,36 +123,36 @@ public sealed class DeltaRsiEngine
                 var index = bar - samples.Length + 1 + j;
                 samples[j] = index == bar ? rsi : _bars[index].Result.Rsi;
             }
-            (drsi, nrmse) = _fit.Evaluate(samples);
+            (rsiSlope, nrmse) = _fit.Evaluate(samples);
         }
 
     // EMA seeds at the first available source and ignores unavailable samples.
         var previousSignal = previous?.Result.SignalLine ?? double.NaN;
         var alphaEma = 2.0 / (Settings.SignalLength + 1.0);
-        var signal = double.IsNaN(drsi) ? previousSignal
-            : double.IsNaN(previousSignal) ? drsi
-            : alphaEma * drsi + (1 - alphaEma) * previousSignal;
+        var signal = double.IsNaN(rsiSlope) ? previousSignal
+            : double.IsNaN(previousSignal) ? rsiSlope
+            : alphaEma * rsiSlope + (1 - alphaEma) * previousSignal;
 
-        var previousDrsi = previous?.Result.Drsi ?? double.NaN;
-        var beforePrevious = bar < 2 ? double.NaN : _bars[bar - 2].Result.Drsi;
-        var signals = EvaluateSignals(Settings, drsi, previousDrsi, beforePrevious,
+        var previousSlope = previous?.Result.RsiSlope ?? double.NaN;
+        var beforePrevious = bar < 2 ? double.NaN : _bars[bar - 2].Result.RsiSlope;
+        var signals = EvaluateSignals(Settings, rsiSlope, previousSlope, beforePrevious,
             signal, previousSignal, nrmse);
-        var result = new DeltaRsiResult(rsi, drsi, signal, nrmse, signals);
+        var result = new RsiTideResult(rsi, rsiSlope, signal, nrmse, signals);
         _bars.Add(new(close, gainSum, lossSum, averageGain, averageLoss, result));
         return result;
     }
 
-    public static SignalSet EvaluateSignals(DeltaRsiSettings settings,
-        double drsi, double previous, double beforePrevious,
+    public static SignalSet EvaluateSignals(RsiTideSettings settings,
+        double rsiSlope, double previous, double beforePrevious,
         double signal, double previousSignal, double nrmse)
     {
         var filter = !settings.UseRmse || nrmse < settings.RmseThresholdPercent / 100;
-        var directionUp = drsi > previous && previous < beforePrevious && previous < 0;
-        var directionDown = drsi < previous && previous > beforePrevious && previous > 0;
-        var zeroUp = drsi > 0 && previous <= 0;
-        var zeroDown = drsi < 0 && previous >= 0;
-        var signalUp = drsi > signal && previous <= previousSignal;
-        var signalDown = drsi < signal && previous >= previousSignal;
+        var directionUp = rsiSlope > previous && previous < beforePrevious && previous < 0;
+        var directionDown = rsiSlope < previous && previous > beforePrevious && previous > 0;
+        var zeroUp = rsiSlope > 0 && previous <= 0;
+        var zeroDown = rsiSlope < 0 && previous >= 0;
+        var signalUp = rsiSlope > signal && previous <= previousSignal;
+        var signalDown = rsiSlope < signal && previous >= previousSignal;
         bool Select(SignalCondition condition, bool up) => condition switch
         {
             SignalCondition.DirectionChange => up ? directionUp : directionDown,

@@ -1,14 +1,14 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// Original Delta-RSI Oscillator Strategy: © tbiktag.
+// Original mathematical concept: © tbiktag.
 
 using System;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Drawing;
 using ATAS.Indicators;
-using DeltaRsi.Core;
+using RsiTide.Core;
 using OFT.Rendering.Context;
 using OFT.Rendering.Tools;
 using MediaColor = System.Windows.Media.Color;
@@ -53,7 +53,7 @@ public enum SignalShape
 
 [DisplayName("RSI Tide Sync")]
 [Category("Custom")]
-[Description("Delta-RSI 指标：RSI 多项式拟合末端导数；在主图显示买卖与退出信号。")]
+[Description("RSI Tide Sync：RSI 多项式拟合末端斜率；在主图显示买卖与退出信号。")]
 public sealed partial class RsiTideSyncIndicator : Indicator
 {
     private const string ModelGroup = "1. Model Parameters";
@@ -77,19 +77,19 @@ public sealed partial class RsiTideSyncIndicator : Indicator
     private readonly ValueDataSeries _exitLong = HiddenSeries("ExitLong", "Exit Long");
     private readonly ValueDataSeries _exitShort = HiddenSeries("ExitShort", "Exit Short");
     private readonly ValueDataSeries _rsi = HiddenSeries("Rsi", "RSI");
-    private readonly ValueDataSeries _drsi = HiddenSeries("Drsi", "D-RSI");
+    private readonly ValueDataSeries _rsiSlope = HiddenSeries("RsiSlope", "RSI Slope");
     private readonly ValueDataSeries _signal = HiddenSeries("Signal", "Signal Line");
     private readonly ValueDataSeries _nrmse = HiddenSeries("Nrmse", "Normalized RMSE");
     private readonly int[] _lastAlertBar = [-1, -1, -1, -1];
-    private static DeltaRsiSettings InitialSettings() => new()
+    private static RsiTideSettings InitialSettings() => new()
     {
         Degree = 2, RsiLength = 14, Window = 10, SignalLength = 5,
         BuyCondition = SignalCondition.SignalLineCrossing,
         SellCondition = SignalCondition.SignalLineCrossing,
         ExitCondition = SignalCondition.DirectionChange
     };
-    private DeltaRsiSettings _settings = InitialSettings();
-    private DeltaRsiEngine _engine = new(InitialSettings());
+    private RsiTideSettings _settings = InitialSettings();
+    private RsiTideEngine _engine = new(InitialSettings());
     private bool _showBuy = true;
     private bool _showSell = true;
     private bool _showExit = true;
@@ -328,7 +328,7 @@ public sealed partial class RsiTideSyncIndicator : Indicator
         DataSeries.Add(_exitLong);
         DataSeries.Add(_exitShort);
         DataSeries.Add(_rsi);
-        DataSeries.Add(_drsi);
+        DataSeries.Add(_rsiSlope);
         DataSeries.Add(_signal);
         DataSeries.Add(_nrmse);
         SubscribeToDrawingEvents(DrawingLayouts.Final);
@@ -372,7 +372,7 @@ public sealed partial class RsiTideSyncIndicator : Indicator
             var candle = GetCandle(bar);
             var result = _engine.Calculate(bar, (double)candle.Close);
             _rsi[bar] = SeriesValue(result.Rsi);
-            _drsi[bar] = SeriesValue(result.Drsi);
+            _rsiSlope[bar] = SeriesValue(result.RsiSlope);
             _signal[bar] = SeriesValue(result.SignalLine);
             _nrmse[bar] = SeriesValue(result.NormalizedRmse);
             var signals = result.Signals;
@@ -532,7 +532,7 @@ public sealed partial class RsiTideSyncIndicator : Indicator
 
     private static MediaColor ToMediaColor(Color color) => MediaColor.FromArgb(color.A, color.R, color.G, color.B);
 
-    private void UpdateSettings(DeltaRsiSettings settings)
+    private void UpdateSettings(RsiTideSettings settings)
     {
         if (_settings == settings)
             return;

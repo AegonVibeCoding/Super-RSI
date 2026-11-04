@@ -1,7 +1,7 @@
 param([string]$AtasDirectory = 'C:\Program Files (x86)\ATAS Platform')
 $ErrorActionPreference = 'Stop'
 $taskRoot = $PSScriptRoot
-dotnet run --project (Join-Path $taskRoot 'tests\DeltaRsi.Tests\DeltaRsi.Tests.csproj') -c Release
+dotnet run --project (Join-Path $taskRoot 'tests\RsiTide.Core.Tests\RsiTide.Core.Tests.csproj') -c Release
 if ($LASTEXITCODE -ne 0) { throw 'Core verification failed.' }
 $taskPreviousAtasDirectory = $env:ATAS_DIRECTORY
 try {
@@ -16,9 +16,9 @@ Copy-Item -LiteralPath (Join-Path $taskRoot 'src\RsiTide.Sync\bin\Release\net10.
 # A new staging directory prevents old package contents from leaking into this version.
 $taskPackage = Join-Path $taskRoot ('.tools\sync-package-' + [guid]::NewGuid().ToString('N'))
 $taskFiles = @('README.md', 'NOTICE.md', 'LICENSE', 'CHANGELOG.md', 'build-sync.ps1', 'install-sync.ps1',
-    'docs\RSI-Tide-Sync.md', 'docs\DEVELOPMENT.md', 'docs\ARCHITECTURE.md',
-    'src\DeltaRsi.Core\DeltaRsiEngine.cs', 'src\DeltaRsi.Core\DeltaRsi.Core.csproj',
-    'tests\DeltaRsi.Tests\Program.cs', 'tests\DeltaRsi.Tests\DeltaRsi.Tests.csproj',
+    'docs\ALGORITHM.md', 'docs\INDICATOR-GUIDE.md', 'docs\SYNC-GUIDE.md', 'docs\DEVELOPMENT.md',
+    'src\RsiTide.Core\RsiTideEngine.cs', 'src\RsiTide.Core\RsiTide.Core.csproj',
+    'tests\RsiTide.Core.Tests\Program.cs', 'tests\RsiTide.Core.Tests\RsiTide.Core.Tests.csproj',
     'src\RsiTide.Sync\RsiTide.Sync.csproj', 'src\RsiTide.Sync\SignalChannel.cs',
     'src\RsiTide.Sync\RsiTideSyncIndicator.cs', 'src\RsiTide.Sync\ChartSynchronization.cs',
     'tests\RsiTide.Sync.Tests\Program.cs',
