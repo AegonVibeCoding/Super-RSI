@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DeltaRsi.ATAS/DeltaRsi.ATAS.csproj" />
+    <Project Path="src/DeltaRsi.Core/DeltaRsi.Core.csproj" />
+    <Project Path="src/RsiTide.Heatmap/RsiTide.Heatmap.csproj" />
+    <Project Path="src/RsiTide.Sync/RsiTide.Sync.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DeltaRsi.ATAS.Tests/DeltaRsi.ATAS.Tests.csproj" />
+    <Project Path="tests/DeltaRsi.Tests/DeltaRsi.Tests.csproj" />
+    <Project Path="tests/RsiTide.Sync.Tests/RsiTide.Sync.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/DeltaRsi.Parity/DeltaRsi.Parity.csproj" />
+  </Folder>
+</Solution>
