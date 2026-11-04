@@ -10,8 +10,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\RsiTide.Sync\RsiTide.Sync.csproj" />
-    <ProjectReference Include="..\..\src\RsiTide.Heatmap\RsiTide.Heatmap.csproj" />
-    <Reference Include="OFT.Platform.Core"><HintPath>$(AtasDirectory)\OFT.Platform.Core.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="ATAS.Indicators"><HintPath>$(AtasDirectory)\ATAS.Indicators.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="ATAS.DataFeedsCore"><HintPath>$(AtasDirectory)\ATAS.DataFeedsCore.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="OFT.Rendering"><HintPath>$(AtasDirectory)\OFT.Rendering.dll</HintPath><Private>false</Private></Reference>

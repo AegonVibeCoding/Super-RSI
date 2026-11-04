@@ -111,7 +111,7 @@ foreach (var filter in new[] { false, true })
         Equal(live.Calculate(bar, prices[bar]), history[bar], "earlier-bar suffix recalculation");
 }
 
-// Equality and NA boundaries in Pine crossover/crossunder and error threshold.
+// Equality and unavailable-value boundaries in crossover/crossunder and threshold rules.
 var zero = new DeltaRsiSettings();
 Check(DeltaRsiEngine.EvaluateSignals(zero, 1, 0, -1, 0, 0, 0).Long, "cross from equal zero");
 Check(!DeltaRsiEngine.EvaluateSignals(zero, 0, -1, -2, 0, 0, 0).Long, "touch zero is not cross");

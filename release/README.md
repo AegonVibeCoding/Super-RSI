@@ -1,21 +1,13 @@
-# Prebuilt releases
+# Prebuilt release
 
-本目录保存经过项目测试的 ATAS 指标文件。第三方 ATAS 程序集不在仓库中。
+本目录只保存经过测试的 RSI Tide Sync 普通图表指标。
 
-## RSI Tide 1.1.0
-
-- `DeltaRsi.ATAS.dll`
-- `RSI-Tide-ATAS.zip`
-
-## RSI Tide Sync 1.5.3
+## 1.5.4
 
 - `RsiTide.Sync.dll`
-- `ATAS.Indicators.RsiTideAutoOverlay.dll`
 - `RSI-Tide-Sync-ATAS.zip`
 
-Sync 版需要两个 DLL 同时安装。更新新版热图接收器后，如 ATAS 已加载过旧类型，请重启 ATAS。
-
-安装前建议退出 ATAS，并把 DLL 放入：
+安装前建议退出 ATAS，把 DLL 放入：
 
 ```text
 %APPDATA%\ATAS\Indicators

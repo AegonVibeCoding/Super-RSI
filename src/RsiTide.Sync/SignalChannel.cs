@@ -2,11 +2,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 
-#if HEATMAP_RECEIVER
-namespace RsiTide.Sync.Heatmap;
-#else
 namespace RsiTide.Sync;
-#endif
 
 public sealed record SyncMark(int SourceBar, long TimeTicks, decimal Price, int Kind);
 public sealed record SyncSnapshot(string Instrument, string Exchange, SyncMark[] Marks, string Error,
@@ -163,9 +159,9 @@ public static class SignalMapping
         var a = source.Trim().TrimStart('#').Split('@', 2);
         var b = target.Trim().TrimStart('#').Split('@', 2);
         if (a[0].Length == 0 || b[0].Length == 0) return false;
-        // Classic ATAS can expose a root (GC), while Heatmap exposes its dated
-        // contract (GCZ6@COMEX). Match root to date, but never two different dates
-        // or a micro contract. Keep explicit venue qualifiers distinct.
+        // ATAS surfaces may expose either a root (GC) or a dated contract
+        // (GCZ6@COMEX). Match root to date, but never two different dates or a
+        // micro contract. Keep explicit venue qualifiers distinct.
         return (string.Equals(a[0], b[0], StringComparison.OrdinalIgnoreCase) ||
                 IsDatedContractOf(a[0], b[0]) || IsDatedContractOf(b[0], a[0])) &&
             (a.Length == 1 || b.Length == 1 || string.Equals(a[1], b[1], StringComparison.OrdinalIgnoreCase));
@@ -201,9 +197,6 @@ public static class SignalMapping
         return low;
     }
 
-    // ATAS candle timestamps are used in their raw UTC timeline, before display-zone conversion.
-    public static long ToUnixNanos(long ticks) => checked((ticks - DateTime.UnixEpoch.Ticks) * 100);
-
     public static int FindBar(long time, IReadOnlyList<long> starts, long lastEnd)
     {
         if (starts.Count == 0 || time < starts[0] || time > lastEnd) return -1;
@@ -217,14 +210,4 @@ public static class SignalMapping
         return low;
     }
 
-    public static bool Matches(SyncSnapshot source, string instrument, string? exchange = null) =>
-        !string.IsNullOrWhiteSpace(instrument) &&
-        string.Equals(source.Instrument, instrument, StringComparison.Ordinal) &&
-        (string.IsNullOrEmpty(exchange) || string.IsNullOrEmpty(source.Exchange) ||
-         string.Equals(source.Exchange, exchange, StringComparison.Ordinal));
-
-    public static bool MatchesHeatmap(SyncSnapshot source, string instrument)
-    {
-        return SameSymbol(source.Instrument, instrument);
-    }
 }

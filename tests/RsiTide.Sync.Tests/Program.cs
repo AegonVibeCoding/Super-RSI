@@ -6,14 +6,10 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using System.Text.Json;
 using ATAS.Indicators;
-using ATAS.Indicators.Heatmap;
 using DeltaRsi.Core;
-using OFT.Rendering.Heatmap;
 using Rendering.GDIPlus.Context;
 using Rendering.GDIPlus.Control;
 using RsiTide.Sync;
-using RsiTideHeatmap = RsiTide.Sync.Heatmap.RsiTideAutoOverlay;
-using RsiTideHeatmapSettings = RsiTide.Sync.Heatmap.RsiTideHeatmapSettings;
 
 internal static class Program
 {
@@ -192,18 +188,13 @@ internal static class Program
         Check(SignalMapping.FindBar(Start.Ticks - 1, [Start.Ticks], Start.AddMinutes(1).Ticks) == -1, "no mapping before history");
         Check(SignalMapping.FindBar(Start.AddMinutes(1).Ticks + 1, [Start.Ticks], Start.AddMinutes(1).Ticks) == -1, "no mapping after history");
         Check(SignalMapping.FindBar(Start.AddMinutes(3).Ticks, [Start.Ticks, Start.AddMinutes(5).Ticks], Start.AddMinutes(10).Ticks) == 0, "map by time instead of bar index");
-        Check(SignalMapping.ToUnixNanos(DateTime.UnixEpoch.Ticks) == 0, "heatmap UTC timestamp origin");
         CrossContext();
         SymbolAliases();
-        Heatmap();
-        HeatmapPublisherWindow();
-        HeatmapDiscovery();
         AutomaticMatching();
         using var invalid = sourceFeed.Create(78, SyncMode.Publisher);
         invalid.PolynomialOrder = invalid.Length;
         Replay(invalid);
         Check(Read(78).Marks.Length == 0 && Read(78).Error.Length != 0, "invalid source clears signals and propagates error");
-        QueuedHeatmapUpdates();
         Console.WriteLine($"PASS: {_checks} sync integration assertions (installed ATAS SDK; synthetic market data).");
     }
 
@@ -223,75 +214,6 @@ internal static class Program
         context.Unload();
     }
 
-    private static void Heatmap()
-    {
-        var owner = new object();
-        Check(SignalChannel.Claim(91, owner), "heatmap channel claim");
-        var marks = Enumerable.Range(0, 4).Select(i => new SyncMark(i, Start.AddMinutes(i).Ticks, 100+i, i)).ToArray();
-        SignalChannel.Publish(91, owner, new("TEST", "", marks, "", 4));
-        var drawings = new OFT.Rendering.Heatmap.Drawing.HeatmapDrawingObjectCollection();
-        var userDrawing = new OFT.Rendering.Heatmap.Drawing.Objects.HeatmapTextLabel { Id = "user-note", Text = "User" };
-        drawings.Add(userDrawing);
-        var ready = false;
-        var overlay = new RsiTide.Sync.Heatmap.NativeHeatmapOverlay(context => ready && context.InstrumentId == "5118" ?
-            new RsiTide.Sync.Heatmap.HeatmapOverlayTarget("5118", "TEST@TESTEX", drawings) : null);
-        var indicator = new RsiTideHeatmap(overlay);
-        Check(new RsiTideHeatmapSettings().DisplayBars == 100, "heatmap default 100 source candles");
-        ((IHeatmapIndicator)indicator).ConfigureAsync(new RsiTideHeatmapSettings { AutomaticSync = false, SyncNumber = 91 }, default).GetAwaiter().GetResult();
-        var context = Mock<IHeatmapIndicatorContext>(n => n switch { "get_InstrumentId" => "5118", "get_TickSize" => .01m, _ => null });
-        ((IHeatmapIndicator)indicator).OnStateResetNotificationAsync(context,
-            Mock<IHeatmapIndicatorRuntime>(_ => null), default).GetAwaiter().GetResult();
-        void Tick() => indicator.ProcessTimerAsync(new HeatmapIndicatorTimerTick { TimestampNanos = 0 }, default).GetAwaiter().GetResult();
-        Tick();
-        Check(indicator.SyncStatus.Contains("等待热图窗口"), "host binding waits for initialized native window");
-        ready = true;
-        Tick();
-        Check(indicator.SyncStatus.Contains("跟随中"), "numeric heatmap ID resolves to native host symbol");
-        Check(indicator.State.Visuals.Count == 1 && indicator.State.Visuals.Single().Descriptor.Kind == HeatmapIndicatorVisualKind.PriceLine,
-            "overlay descriptor has no sub-panel boxes");
-        var symbols = drawings.GetSnapshot().OfType<OFT.Rendering.Heatmap.Drawing.Objects.HeatmapTextLabel>().Where(d => d.Id != "user-note").ToArray();
-        Check(symbols.Length == 4 && drawings.FindById("user-note") == userDrawing, "draw four source signals and preserve user annotation");
-        for (var i=0;i<4;i++)
-        {
-            Check(symbols[i].Point.TimeNanos == SignalMapping.ToUnixNanos(marks[i].TimeTicks) && symbols[i].Point.Price == marks[i].Price,
-                "native symbol anchored to exact source time and price");
-            Check(symbols[i].IsLocked && symbols[i].BackgroundColor == 0, "native symbols transparent and locked");
-        }
-        Check(symbols[0].FontSize == 20 && symbols[2].FontSize == 10 && symbols[2].Text == "×", "default labels and exit crosses");
-        var version = drawings.Version;
-        Tick();
-        Check(drawings.Version == version, "unchanged source avoids native drawing rewrite");
-        ((IHeatmapIndicator)indicator).ConfigureAsync(new RsiTideHeatmapSettings { AutomaticSync = false, SyncNumber=91, DisplayBars=2,
-            ExitLongSize=26, ExitLongColor=System.Windows.Media.Colors.Blue }, default).GetAwaiter().GetResult();
-        Tick();
-        Check(drawings.Count == 3 && drawings.FindById("rsitide.sync.91.2.2") is OFT.Rendering.Heatmap.Drawing.Objects.HeatmapTextLabel { FontSize:26, Color:0xFF0000FF },
-            "native overlay applies display window and local size/color");
-        SignalChannel.Publish(91, owner, new("TEST", "", marks, "", 6));
-        Tick();
-        Check(drawings.Count == 1, "quiet source bars age native markers out");
-        ((IHeatmapIndicator)indicator).ConfigureAsync(new RsiTideHeatmapSettings { AutomaticSync = false, SyncNumber=91, DisplayBars=0 }, default).GetAwaiter().GetResult();
-        Tick();
-        Check(drawings.Count == 5, "zero restores native history without RSI recalculation");
-        SignalChannel.Publish(91, owner, new("OTHER", "", marks, "", 6));
-        Tick();
-        Check(indicator.SyncStatus.Contains("跟随中") && drawings.Count == 5,
-            "cross-trading heatmap keeps source signals despite different receiver symbol");
-        SignalChannel.Publish(91, owner, new("TEST", "", marks, "", 6));
-        Tick();
-        Check(drawings.Count == 5, "matching source reconnect restores markers");
-        SignalChannel.Publish(91, owner, new("TEST", "", marks.Take(3).ToArray(), "", 6));
-        Tick();
-        Check(drawings.Count == 4 && drawings.FindById("rsitide.sync.91.3.3") is null, "native same-bar retraction removes marker");
-        SignalChannel.Release(91, owner);
-        Tick();
-        Check(indicator.SyncStatus.Contains("断开") && drawings.Count == 1, "disconnect removes native markers and retains user note");
-        SignalChannel.Claim(91, owner);
-        SignalChannel.Publish(91, owner, new("TEST", "", marks, "", 6));
-        Tick();
-        indicator.DisposeAsync(default).GetAwaiter().GetResult();
-        Check(drawings.Count == 1 && drawings.FindById("user-note") == userDrawing, "indicator disposal cleans native markers only");
-        SignalChannel.Release(91, owner);
-    }
     private static SyncSnapshot Read(int channel) => JsonSerializer.Deserialize<SyncSnapshot>(SignalChannel.Read(channel).Json)!;
     private static void SymbolAliases()
     {
@@ -362,36 +284,8 @@ internal static class Program
         var revision = automaticRead.Revision;
         source.SyncNumber = 789;
         Check(SignalChannel.ReadAutomatic().Revision == revision, "restored legacy number does not disturb automatic publisher");
-        Check(System.ComponentModel.TypeDescriptor.GetProperties(source)[nameof(source.SyncNumber)]?.IsBrowsable != true &&
-            System.ComponentModel.TypeDescriptor.GetProperties(new RsiTideHeatmapSettings())[nameof(RsiTideHeatmapSettings.SyncNumber)]?.IsBrowsable != true,
-            "chart and heatmap hide manual sync number in settings");
-        Check(new RsiTideHeatmapSettings().WorkMode.Contains("按行情品种自动连接") && new RsiTideHeatmapSettings().ReceiverVersion == "1.5.3",
-            "heatmap settings identify automatic follow mode and installed receiver version");
-
-        var drawings = new OFT.Rendering.Heatmap.Drawing.HeatmapDrawingObjectCollection();
-        drawings.Add(new OFT.Rendering.Heatmap.Drawing.Objects.HeatmapTextLabel { Id = "user-auto-note" });
-        drawings.Add(new OFT.Rendering.Heatmap.Drawing.Objects.HeatmapTextLabel { Id = "rsitide.sync.1.old" });
-        var targetSymbol = "GCZ6@COMEX";
-        var overlay = new RsiTide.Sync.Heatmap.NativeHeatmapOverlay(_ => new("5118", targetSymbol, drawings));
-        var heatmap = new RsiTideHeatmap(overlay);
-        ((IHeatmapIndicator)heatmap).ConfigureAsync(new RsiTideHeatmapSettings(), default).GetAwaiter().GetResult();
-        var context = Mock<IHeatmapIndicatorContext>(n => n == "get_InstrumentId" ? "5118" : null);
-        ((IHeatmapIndicator)heatmap).OnStateResetNotificationAsync(context,
-            Mock<IHeatmapIndicatorRuntime>(_ => null), default).GetAwaiter().GetResult();
-        void Tick() => heatmap.ProcessTimerAsync(new HeatmapIndicatorTimerTick { TimestampNanos = 0 }, default).GetAwaiter().GetResult();
-        Tick(); // First callback resolves the heatmap's real symbol from its numeric host ID.
-        Tick();
-        Check(heatmap.SyncStatus.Contains("自动同步") && drawings.Count == sourceFeed.RenderPrices.Count + 1 &&
-            drawings.FindById("rsitide.sync.1.old") is null && drawings.FindById("user-auto-note") is not null,
-            "native heatmap GCZ6 discovers classic GC across assemblies, applies source cap and retires old markers");
-        var settingsAfterMatch = (RsiTideHeatmapSettings)typeof(HeatmapIndicator<RsiTideHeatmapSettings>)
-            .GetProperty("Settings", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(heatmap)!;
-        Check(settingsAfterMatch.TargetInstrument == "GCZ6@COMEX" && settingsAfterMatch.ConnectionStatus.Contains("主图 GC"),
-            "heatmap settings report actual dated target and connected root source");
-        source.DisplayBars = 5;
-        sourceFeed.Render(source);
-        Tick();
-        Check(drawings.Count == sourceFeed.RenderPrices.Count + 1, "automatic heatmap obeys live source window changes");
+        Check(System.ComponentModel.TypeDescriptor.GetProperties(source)[nameof(source.SyncNumber)]?.IsBrowsable != true,
+            "chart hides manual sync number in settings");
 
         var esFeed = new Feed(180, 5, "ES");
         using var esSource = esFeed.Create(456, SyncMode.Publisher, automatic: true);
@@ -405,10 +299,9 @@ internal static class Program
         Check(esFollower.SyncStatus.Contains("主图 ES") && esMarks.Length > 0 && esFeed.RenderPrices.SequenceEqual(esMarks.Select(m => m.Price)),
             "second instrument follower automatically finds its own calculation chart");
         followerFeed.Render(follower);
-        Tick();
         Check(follower.SyncStatus.Contains("主图 GC") && followerFeed.RenderPrices.SequenceEqual(sourceFeed.RenderPrices) &&
-            heatmap.SyncStatus.Contains("主图 GC") && drawings.Count == sourceFeed.RenderPrices.Count + 1,
-            "different instrument publisher never blocks or changes GC chart and heatmap");
+            SignalChannel.ReadAutomatic("GC").Channel == SignalChannel.ReadAutomatic("GCZ6@COMEX").Channel,
+            "different instrument publisher never blocks or changes GC chart");
         var gcRevision = SignalChannel.ReadAutomatic("GC").Revision;
         esSource.DisplayBars = 3;
         Check(SignalChannel.ReadAutomatic("GC").Revision == gcRevision, "unrelated source changes do not invalidate matched source revision");
@@ -416,172 +309,40 @@ internal static class Program
             SignalChannel.ReadAutomatic("GCZ6").Channel == SignalChannel.ReadAutomatic("GC").Channel,
             "missing or micro instruments never match GC while dated GC resolves its root");
 
-        targetSymbol = "ESZ6@CME";
-        ((IHeatmapIndicator)heatmap).OnStateResetNotificationAsync(context,
-            Mock<IHeatmapIndicatorRuntime>(_ => null), default).GetAwaiter().GetResult();
-        Tick();
-        Check(drawings.Count == 1, "heatmap contract switch clears old instrument marks before choosing new source");
-        Tick();
-        Check(heatmap.SyncStatus.Contains("主图 ES") && drawings.Count == JsonSerializer.Deserialize<SyncSnapshot>(SignalChannel.ReadAutomatic("ES").Json)!.Marks.Length + 1,
-            "heatmap contract switch automatically follows ES without numeric identifier");
-        targetSymbol = "GCZ6@COMEX";
-        ((IHeatmapIndicator)heatmap).OnStateResetNotificationAsync(context,
-            Mock<IHeatmapIndicatorRuntime>(_ => null), default).GetAwaiter().GetResult();
-        Tick(); Tick();
-
         using var second = sourceFeed.Create(456, SyncMode.Publisher, automatic: true);
         Replay(second);
         followerFeed.Render(follower);
-        Tick();
-        Check(follower.SyncStatus.Contains("多个") && followerFeed.RenderPrices.Count == 0 &&
-            heatmap.SyncStatus.Contains("多个") && drawings.Count == 1,
-            "duplicate same-instrument publishers clear receivers and explain ambiguity");
+        Check(follower.SyncStatus.Contains("多个") && followerFeed.RenderPrices.Count == 0,
+            "duplicate same-instrument publishers clear chart follower and explain ambiguity");
         esFeed.Render(esFollower);
         Check(esFollower.SyncStatus.Contains("跟随中") && esFeed.RenderPrices.Count > 0,
             "duplicate GC sources do not interrupt unrelated ES follower");
         second.Mode = SyncMode.Follower;
         followerFeed.Render(follower);
-        Tick();
         Check(follower.SyncStatus.Contains("跟随中") && followerFeed.RenderPrices.SequenceEqual(sourceFeed.RenderPrices) &&
-            drawings.Count == sourceFeed.RenderPrices.Count + 1, "changing extra source to follower automatically reconnects receivers");
+            SignalChannel.ReadAutomatic("GC").Channel == SignalChannel.ReadAutomatic("GCZ6").Channel,
+            "changing extra source to follower automatically reconnects chart receiver");
 
         // A legacy/manual source must also be discovered, and counts as a second source.
         var legacyOwner = new object();
         SignalChannel.Claim(333, legacyOwner);
         SignalChannel.Publish(333, legacyOwner, new("GC", "", [], "", 1));
-        Tick();
-        Check(heatmap.SyncStatus.Contains("多个") && drawings.Count == 1, "legacy source is not silently ignored during auto discovery");
+        followerFeed.Render(follower);
+        Check(follower.SyncStatus.Contains("多个") && followerFeed.RenderPrices.Count == 0,
+            "legacy source is not silently ignored during auto discovery");
         source.Dispose();
-        Tick();
-        Check(heatmap.SyncStatus.Contains("跟随中"), "auto discovery follows a unique legacy publisher");
+        followerFeed.Render(follower);
+        Check(follower.SyncStatus.Contains("跟随中"), "auto discovery follows a unique legacy publisher");
         SignalChannel.Release(333, legacyOwner);
         followerFeed.Render(follower);
-        Tick();
-        Check(follower.SyncStatus.Contains("断开") && heatmap.SyncStatus.Contains("断开") && drawings.Count == 1,
-            "all sources closed clears automatic receivers");
+        Check(follower.SyncStatus.Contains("断开") && followerFeed.RenderPrices.Count == 0,
+            "all sources closed clears automatic receiver");
 
         using var replacement = sourceFeed.Create(111, SyncMode.Publisher, automatic: true);
         Replay(replacement);
-        Tick();
-        Check(heatmap.SyncStatus.Contains("跟随中") && drawings.Count > 1, "new calculation chart is discovered without receiver reconfiguration");
-        heatmap.DisposeAsync(default).GetAwaiter().GetResult();
-        Check(drawings.Count == 1, "automatic receiver disposal preserves user annotation");
-    }
-    private static void HeatmapPublisherWindow()
-    {
-        var feed = new Feed(180, 5);
-        using var source = feed.Create(92, SyncMode.Publisher);
-        source.DisplayBars = 0;
-        Replay(source);
-        var full = Read(92).Marks;
-        source.DisplayBars = 20;
-        var drawings = new OFT.Rendering.Heatmap.Drawing.HeatmapDrawingObjectCollection();
-        var overlay = new RsiTide.Sync.Heatmap.NativeHeatmapOverlay(_ =>
-            new RsiTide.Sync.Heatmap.HeatmapOverlayTarget("5118", "MGC@TESTEX", drawings));
-        var indicator = new RsiTideHeatmap(overlay);
-        var settings = new RsiTideHeatmapSettings { AutomaticSync = false, SyncNumber = 92 }; // Default receiver limit: 100.
-        ((IHeatmapIndicator)indicator).ConfigureAsync(settings, default).GetAwaiter().GetResult();
-        var context = Mock<IHeatmapIndicatorContext>(n => n == "get_InstrumentId" ? "5118" : null);
-        ((IHeatmapIndicator)indicator).OnStateResetNotificationAsync(context,
-            Mock<IHeatmapIndicatorRuntime>(_ => null), default).GetAwaiter().GetResult();
-        void Tick() => indicator.ProcessTimerAsync(new HeatmapIndicatorTimerTick { TimestampNanos = 0 }, default).GetAwaiter().GetResult();
-        void Verify(int firstBar, string message)
-        {
-            Tick();
-            var wanted = full.Where(m => m.SourceBar >= firstBar).Select(m => $"rsitide.sync.92.{m.SourceBar}.{m.Kind}");
-            Check(drawings.GetSnapshot().Select(d => d.Id).SequenceEqual(wanted), message);
-        }
-        Verify(160, "real five-minute publisher 20 bounds native heatmap default 100");
-        settings.DisplayBars = 0;
-        ((IHeatmapIndicator)indicator).ConfigureAsync(settings, default).GetAwaiter().GetResult();
-        Verify(160, "native heatmap unlimited cannot exceed publisher 20");
-        settings.DisplayBars = 10;
-        ((IHeatmapIndicator)indicator).ConfigureAsync(settings, default).GetAwaiter().GetResult();
-        Verify(170, "native heatmap can narrow publisher 20 to 10");
-        settings.DisplayBars = 100;
-        ((IHeatmapIndicator)indicator).ConfigureAsync(settings, default).GetAwaiter().GetResult();
-        source.DisplayBars = 5;
-        Verify(175, "shrinking publisher immediately removes old native objects without a new candle");
-        source.DisplayBars = 40;
-        Verify(140, "expanding publisher restores native history without recalculation");
-        source.DisplayBars = 0;
-        Verify(80, "unlimited publisher respects native receiver 100");
-        settings.DisplayBars = 0;
-        ((IHeatmapIndicator)indicator).ConfigureAsync(settings, default).GetAwaiter().GetResult();
-        Verify(0, "both unlimited restore complete native history");
-        // Protocol range also protects receivers if an external snapshot contains full history.
-        var capped = new SyncSnapshot("TEST", "", full, "", 180, 20);
-        Check(SignalMapping.FirstDisplayedMark(capped, 100) == SignalMapping.FirstDisplayedMark(capped, 0) &&
-            full.Skip(SignalMapping.FirstDisplayedMark(capped, 100)).All(m => m.SourceBar >= 160),
-            "receiver mapping honors source cap with untrimmed snapshots");
-        indicator.DisposeAsync(default).GetAwaiter().GetResult();
-    }
-    private static void QueuedHeatmapUpdates()
-    {
-        var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
-        var drawings = new OFT.Rendering.Heatmap.Drawing.HeatmapDrawingObjectCollection();
-        var userDrawing = new OFT.Rendering.Heatmap.Drawing.Objects.HeatmapTextLabel { Id = "queue-user" };
-        drawings.Add(userDrawing);
-        var context = Mock<IHeatmapIndicatorContext>(n => n == "get_InstrumentId" ? "5118" : null);
-        var overlay = new RsiTide.Sync.Heatmap.NativeHeatmapOverlay(_ => new("5118", "MGC@NYMEX_Com", drawings));
-        var mark = new RsiTide.Sync.Heatmap.SyncMark(0, Start.Ticks, 100, 0);
-        var first = new RsiTide.Sync.Heatmap.SyncSnapshot("GC", "", [mark], "", 1);
-        var newest = first with { Marks = [mark with { Price = 101 }] };
-        var settings = new RsiTideHeatmapSettings { AutomaticSync = false, SyncNumber = 95 };
-        var submit = Task.Run(() =>
-        {
-            overlay.UpdateAsync(context, first, settings, true, default).GetAwaiter().GetResult();
-            overlay.UpdateAsync(context, newest, settings, false, default).GetAwaiter().GetResult();
-        });
-        Check(submit.Wait(TimeSpan.FromSeconds(2)), "heatmap callback returns while UI is not pumping");
-        Check(drawings.Count == 1, "background submission does not mutate native drawing objects");
-        void Pump()
-        {
-            var frame = new System.Windows.Threading.DispatcherFrame();
-            app.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
-                new Action(() => frame.Continue = false));
-            System.Windows.Threading.Dispatcher.PushFrame(frame);
-        }
-        Pump();
-        Check(drawings.FindById("rsitide.sync.95.0.0") is OFT.Rendering.Heatmap.Drawing.Objects.HeatmapTextLabel { Point.Price: 101 },
-            "coalesced UI update paints only the newest snapshot");
-        Check(overlay.IsBound && overlay.HasPendingResult, "UI result is published back to the next serialized SDK callback");
-        var result = Task.Run(() => overlay.UpdateAsync(context, newest, settings, false, default).GetAwaiter().GetResult()).Result;
-        Check(result.Changed && result.Bound && !overlay.HasPendingResult, "SDK callback consumes queued UI result without waiting");
-        var dispose = Task.Run(() => overlay.DisposeAsync().GetAwaiter().GetResult());
-        Check(dispose.Wait(TimeSpan.FromSeconds(2)), "indicator disposal does not wait for blocked UI thread");
-        Pump();
-        Check(drawings.Count == 1 && drawings.FindById("queue-user") == userDrawing, "queued cleanup preserves user drawings");
-        app.Shutdown();
-    }
-    private static void HeatmapDiscovery()
-    {
-        // Exercise the installed platform's real discovery/validation, not only the SDK base class.
-        var discovery = new OFT.Platform.ViewModels.Heatmap.HeatmapIndicatorTypeDiscovery();
-        discovery.RegisterType(typeof(LegacyHeatmapFixture));
-        discovery.RegisterType(typeof(LegacyOverlayFixture));
-        var assembly = typeof(RsiTideHeatmap).Assembly;
-        Check(assembly.GetName().Name!.StartsWith("ATAS.Indicators", StringComparison.Ordinal), "receiver passes installed heatmap assembly scan filter");
-        var result = discovery.Discover([assembly]);
-        Check(result.Any(t => t.TypeId == "rsitide.auto-overlay" && t.DisplayName == "RSI Tide Sync Auto（热图自动同步）"), "real platform catalog lists new overlay independently of legacy ID");
-        Check(result.Any(t => t.TypeId == "rsitide.sync"), "new overlay registers even while old four-panel ID is cached");
-        Check(result.Any(t => t.TypeId == "rsitide.signal-overlay") &&
-            discovery.FindByTypeId("rsitide.auto-overlay")!.IndicatorType == typeof(RsiTideHeatmap),
-            "automatic receiver registers while old numeric Overlay ID remains cached in real platform catalog");
-        Check(discovery.LastValidationResults.All(r => r.Issues.All(i => i.Severity != OFT.Platform.ViewModels.Heatmap.HeatmapIndicatorValidationSeverity.Error)),
-            "real platform discovery has no registration errors");
-        var source = new SyncSnapshot("GC", "", [], "");
-        Check(SignalMapping.MatchesHeatmap(source, "GC@NYMEX_Com"), "classic GC matches heatmap venue qualifier");
-        Check(!SignalMapping.MatchesHeatmap(source with { Instrument = "GCZ6" }, "GCG7@NYMEX_Com"), "different contract months stay blocked");
-        Check(!SignalMapping.MatchesHeatmap(source with { Instrument = "GC@VENUE1" }, "GC@VENUE2"), "different explicit venues stay blocked");
-        var settings = new OFT.Platform.Settings.Heatmap.HeatmapIndicatorHostSettings();
-        settings.Indicators.Add(new() { InstanceId = "old", TypeId = "rsitide.sync" });
-        settings.Indicators.Add(new() { InstanceId = "old-overlay", TypeId = "rsitide.signal-overlay" });
-        settings.Indicators.Add(new() { InstanceId = "new", TypeId = "rsitide.auto-overlay" });
-        settings.Indicators.Add(new() { InstanceId = "other", TypeId = "vendor.other" });
-        var removed = RsiTide.Sync.Heatmap.LegacyHeatmapMigration.Remove(settings);
-        Check(removed.SequenceEqual(["old", "old-overlay"]) && settings.Indicators.Select(i => i.InstanceId).SequenceEqual(["new", "other"]),
-            "migration removes both obsolete receivers and preserves auto receiver and unrelated indicators");
+        followerFeed.Render(follower);
+        Check(follower.SyncStatus.Contains("跟随中") && followerFeed.RenderPrices.Count > 0,
+            "new calculation chart is discovered without receiver reconfiguration");
     }
     private static void Replay(RsiTideSyncIndicator indicator)
     {
@@ -686,39 +447,4 @@ public class TestProxy : DispatchProxy
         if (result is not null || method.ReturnType == typeof(void)) return result;
         return method.ReturnType.IsValueType ? Activator.CreateInstance(method.ReturnType) : null;
     }
-}
-
-
-
-
-
-
-
-public sealed class LegacyHeatmapFixtureSettings { public int Version { get; set; } = 1; }
-[HeatmapIndicator("rsitide.sync", DisplayName="Legacy four-panel fixture")]
-public sealed class LegacyHeatmapFixture : HeatmapIndicator<LegacyHeatmapFixtureSettings>, IHeatmapTimerConsumer
-{
-    private static readonly HeatmapIndicatorDescriptor Definition;
-    static LegacyHeatmapFixture()
-    {
-        var builder=Describe<LegacyHeatmapFixture>();
-        for(var i=0;i<4;i++) builder.SubPanelScalar("legacy"+i,"Legacy"+i).Series("values"+i,HeatmapIndicatorSeriesRole.Scalar,HeatmapIndicatorValueKind.Scalar);
-        Definition=builder.Done();
-    }
-    public override HeatmapIndicatorDescriptor Descriptor => Definition;
-    public ValueTask ProcessTimerAsync(HeatmapIndicatorTimerTick tick,CancellationToken ct) => ValueTask.CompletedTask;
-}
-
-[HeatmapIndicator("rsitide.signal-overlay", DisplayName = "Legacy Overlay fixture")]
-public sealed class LegacyOverlayFixture : HeatmapIndicator<LegacyHeatmapFixtureSettings>, IHeatmapTimerConsumer
-{
-    private static readonly HeatmapIndicatorDescriptor Definition;
-    static LegacyOverlayFixture()
-    {
-        var builder = Describe<LegacyOverlayFixture>();
-        builder.PriceLine("legacy-overlay", "Legacy Overlay").Series("anchor", HeatmapIndicatorSeriesRole.Price, HeatmapIndicatorValueKind.Price);
-        Definition = builder.Done();
-    }
-    public override HeatmapIndicatorDescriptor Descriptor => Definition;
-    public ValueTask ProcessTimerAsync(HeatmapIndicatorTimerTick tick, CancellationToken ct) => ValueTask.CompletedTask;
 }

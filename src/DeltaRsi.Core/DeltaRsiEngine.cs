@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // Original Delta-RSI Oscillator Strategy: © tbiktag.
-// C# port of the supplied Pine Script v4, including its uncentered QR fit.
+// C# implementation of Delta-RSI, including its uncentered QR fit.
 
 using System;
 using System.Collections.Generic;
@@ -43,8 +43,8 @@ public readonly record struct DeltaRsiResult(
     double Rsi, double Drsi, double SignalLine, double NormalizedRmse, SignalSet Signals);
 
 /// <summary>
-/// Pine-compatible chronological calculation. Replacing the current bar always
-/// uses the previous bar's committed state, just like Pine realtime rollback.
+/// Chronological calculation. Replacing the current bar always uses the
+/// previous bar's committed state.
 /// There is deliberately no position state, close confirmation or extra filter.
 /// </summary>
 public sealed class DeltaRsiEngine
@@ -106,7 +106,7 @@ public sealed class DeltaRsiEngine
                 averageLoss = alpha * loss + (1 - alpha) * previous.AverageLoss;
             }
 
-            // TradingView RSI boundary order: down==0 =>100, up==0 =>0.
+            // RSI boundary order: down==0 =>100, up==0 =>0.
             // Unseeded RMA values remain na; no artificial RSI=50 at startup.
             rsi = double.IsNaN(averageGain) || double.IsNaN(averageLoss) ? double.NaN
                 : averageLoss == 0 ? 100
@@ -127,7 +127,7 @@ public sealed class DeltaRsiEngine
             (drsi, nrmse) = _fit.Evaluate(samples);
         }
 
-        // Pine EMA seeds at the first non-na source and ignores na samples.
+    // EMA seeds at the first available source and ignores unavailable samples.
         var previousSignal = previous?.Result.SignalLine ?? double.NaN;
         var alphaEma = 2.0 / (Settings.SignalLength + 1.0);
         var signal = double.IsNaN(drsi) ? previousSignal
@@ -170,7 +170,7 @@ public sealed class DeltaRsiEngine
 /// <summary>
 /// Literal column-major translation of matrix_get/set, modified Gram-Schmidt,
 /// pinv, diff and norm_rmse. Constant matrices are cached without replacing the
-/// Pine arithmetic with centered regression or a different derivative filter.
+/// Reference arithmetic with centered regression or a different derivative filter.
 /// </summary>
 public sealed class PolynomialDifferentiator
 {

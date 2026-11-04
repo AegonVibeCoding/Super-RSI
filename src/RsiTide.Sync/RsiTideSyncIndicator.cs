@@ -53,7 +53,7 @@ public enum SignalShape
 
 [DisplayName("RSI Tide Sync")]
 [Category("Custom")]
-[Description("tbiktag 的 Pine v4 D-RSI 移植：RSI 多项式拟合末端导数；在主图显示买卖与退出信号。")]
+[Description("Delta-RSI 指标：RSI 多项式拟合末端导数；在主图显示买卖与退出信号。")]
 public sealed partial class RsiTideSyncIndicator : Indicator
 {
     private const string ModelGroup = "1. Model Parameters";
